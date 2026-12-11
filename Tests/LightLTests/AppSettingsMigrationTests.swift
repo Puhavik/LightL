@@ -2,11 +2,13 @@ import Testing
 import Foundation
 @testable import LightL
 
+// Nested in LightLTests: resetForTesting() wipes the shared in-memory keychain that its keychain tests use.
+extension LightLTests {
 @Suite("AppSettings migration", .serialized)
 @MainActor
 struct AppSettingsMigrationTests {
-    private func makeDefaults() -> (UserDefaults, String) {
-        let name = "LightLTests.\(UUID().uuidString)"
+    private func makeDefaults(function: String = #function) -> (UserDefaults, String) {
+        let name = stableSuiteName("LightLTests", function: function)
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return (defaults, name)
@@ -20,7 +22,7 @@ struct AppSettingsMigrationTests {
     func freshInstall() {
         KeychainHelper.resetForTesting()
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         let settings = makeSettings(defaults, name)
         #expect(settings.doubleCmdCEnabled == false)
         #expect(defaults.object(forKey: "LightL_doubleCmdCEnabled") as? Bool == false)
@@ -32,7 +34,7 @@ struct AppSettingsMigrationTests {
         _ = KeychainHelper.saveApiKey("AIzaSy-test-key")
         defer { KeychainHelper.resetForTesting() }
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         let settings = makeSettings(defaults, name)
         #expect(settings.geminiApiKey == "AIzaSy-test-key")
         #expect(settings.doubleCmdCEnabled == true)
@@ -43,7 +45,7 @@ struct AppSettingsMigrationTests {
     func upgradeWithPriorDefaultsOnly() {
         KeychainHelper.resetForTesting()
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         defaults.set("de", forKey: "LightL_targetLanguage")
         defaults.synchronize()
         let settings = makeSettings(defaults, name)
@@ -57,7 +59,7 @@ struct AppSettingsMigrationTests {
         _ = KeychainHelper.saveApiKey("AIzaSy-test-key")
         defer { KeychainHelper.resetForTesting() }
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         defaults.set(false, forKey: "LightL_doubleCmdCEnabled")
         let settings = makeSettings(defaults, name)
         #expect(settings.doubleCmdCEnabled == false)
@@ -68,7 +70,7 @@ struct AppSettingsMigrationTests {
         KeychainHelper.resetForTesting()
         defer { KeychainHelper.resetForTesting() }
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         defaults.set("legacy-key", forKey: "LightL_geminiApiKey")
         let settings = makeSettings(defaults, name)
         #expect(settings.geminiApiKey == "legacy-key")
@@ -81,11 +83,12 @@ struct AppSettingsMigrationTests {
     func secondLaunchIsStable() {
         KeychainHelper.resetForTesting()
         let (defaults, name) = makeDefaults()
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { removeTestDefaults(defaults, name: name) }
         _ = makeSettings(defaults, name)
         _ = KeychainHelper.saveApiKey("AIzaSy-late-key")
         defer { KeychainHelper.resetForTesting() }
         let second = makeSettings(defaults, name)
         #expect(second.doubleCmdCEnabled == false)
     }
+}
 }

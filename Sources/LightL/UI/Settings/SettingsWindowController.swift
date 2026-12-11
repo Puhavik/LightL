@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 public final class SettingsWindowController: NSObject, NSWindowDelegate {
     public static let shared = SettingsWindowController()
+    /// Posted before the Settings window closes and before the app quits: SwiftUI does not call onDisappear then,
+    /// so views use it to commit pending edits.
+    public static let willCloseNotification = Notification.Name("LightLSettingsWindowWillCloseNotification")
 
     var currentWindow: NSWindow? { window }
     private var window: NSWindow?
@@ -45,6 +48,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     public func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.post(name: Self.willCloseNotification, object: self)
         self.window = nil
     }
 }

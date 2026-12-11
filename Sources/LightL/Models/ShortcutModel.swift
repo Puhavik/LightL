@@ -43,6 +43,11 @@ public struct ShortcutModel: Codable, Equatable, Sendable {
         return isCmdOnly && blacklistedKeyCodes.contains(keyCode)
     }
 
+    /// Shift and Option alone only change the typed character, so a global hotkey on them would break normal typing.
+    public static func hasCommandOrControl(modifiers: UInt32) -> Bool {
+        modifiers & UInt32(cmdKey | controlKey) != 0
+    }
+
     public var displayString: String {
         return keyGlyphs.joined()
     }

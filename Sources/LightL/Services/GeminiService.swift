@@ -122,7 +122,7 @@ public actor GeminiService {
             rejectTruncated: true,
             onChunk: cleanedChunk
         )
-        return Self.stripInputTag(result, tag: tag, isFinal: true)
+        return try Self.nonEmpty(Self.stripInputTag(result, tag: tag, isFinal: true))
     }
 
     public func rewrite(
@@ -150,7 +150,7 @@ public actor GeminiService {
             rejectTruncated: true,
             onChunk: nil
         )
-        return Self.stripInputTag(result, tag: tag, isFinal: true)
+        return try Self.nonEmpty(Self.stripInputTag(result, tag: tag, isFinal: true))
     }
 
     public func testApiKey(apiKey: String, model: String = "gemini-3.5-flash-lite") async throws {
@@ -176,10 +176,25 @@ public actor GeminiService {
         }
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedText.isEmpty else { return nil }
-        guard trimmedText.count <= maxInputCharacters else {
-            throw GeminiError.inputTooLong(limit: maxInputCharacters)
+        let weight = weightedLength(trimmedText)
+        guard weight <= maxInputCharacters else {
+            // Report the limit in the user's own characters (lower for CJK-heavy text).
+            throw GeminiError.inputTooLong(limit: trimmedText.count * maxInputCharacters / weight)
         }
         return wrapInput(trimmedText)
+    }
+
+    /// Length with CJK characters counted twice: each is roughly a token on its own and expands when translated,
+    /// so the plain character limit would overflow maxOutputTokens.
+    internal static func weightedLength(_ text: String) -> Int {
+        text.unicodeScalars.reduce(0) { sum, scalar in
+            switch scalar.value {
+            case 0x3040...0x30FF, 0x3400...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0x20000...0x2FFFF:
+                return sum + 2
+            default:
+                return sum + 1
+            }
+        }
     }
 
     /// Wraps user text in a per-request random tag so selected text cannot close the delimiter and inject instructions.
@@ -187,6 +202,18 @@ public actor GeminiService {
         let tag = "input-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12).lowercased()
         let safeText = text.replacingOccurrences(of: tag, with: "")
         return (tag, "<\(tag)>\n\(safeText)\n</\(tag)>")
+    }
+
+    /// A reply that was nothing but echoed tags must not replace the user's text with an empty string.
+    private static func nonEmpty(_ text: String) throws -> String {
+        guard !text.isEmpty else { throw GeminiError.emptyResponse }
+        return text
+    }
+
+    /// Finish reasons after which the text is complete (or, for MAX_TOKENS, handled as truncation by the caller).
+    /// Anything else (SAFETY, RECITATION, OTHER, BLOCKLIST, ...) means the model stopped early.
+    private static func isAcceptableFinish(_ reason: String) -> Bool {
+        reason == "STOP" || reason == "MAX_TOKENS" || reason == "FINISH_REASON_UNSPECIFIED"
     }
 
     /// Removes the delimiter tags if the model echoes them, including a partial tag still streaming in.
@@ -510,7 +537,7 @@ public actor GeminiService {
         canRetryWithoutThinking: Bool,
         rejectTruncated: Bool = false
     ) async throws -> String {
-        let request = try buildURLRequest(
+        var request = try buildURLRequest(
             url: url,
             apiKey: apiKey,
             prompt: prompt,
@@ -518,6 +545,8 @@ public actor GeminiService {
             generationConfig: generationConfig,
             isStreaming: false
         )
+        // Nothing arrives until the whole answer is generated, so the session's idle timeout is too short for long texts.
+        request.timeoutInterval = 90
 
         let (data, response): (Data, URLResponse)
         do {
@@ -635,11 +664,8 @@ public actor GeminiService {
             let parts = candidate.content?.parts ?? []
             if let finish = candidate.finishReason {
                 lastFinish = finish
-                if finish == "SAFETY" {
-                    throw Self.blockedError(finishReason: "SAFETY")
-                } else if finish == "RECITATION" {
-                    throw Self.blockedError(finishReason: "RECITATION")
-                } else if parts.isEmpty && finish != "STOP" && accumulatedText.isEmpty {
+                // A partial text followed by an early stop must not be accepted as the complete result.
+                if !Self.isAcceptableFinish(finish) {
                     throw Self.blockedError(finishReason: finish)
                 }
             }
@@ -737,15 +763,8 @@ public actor GeminiService {
             throw GeminiError.emptyResponse
         }
 
-        if let finishReason = firstCandidate.finishReason {
-            switch finishReason {
-            case "SAFETY":
-                throw Self.blockedError(finishReason: "SAFETY")
-            case "RECITATION":
-                throw Self.blockedError(finishReason: "RECITATION")
-            default:
-                break
-            }
+        if let finishReason = firstCandidate.finishReason, !Self.isAcceptableFinish(finishReason) {
+            throw Self.blockedError(finishReason: finishReason)
         }
 
         guard let parts = firstCandidate.content?.parts else {

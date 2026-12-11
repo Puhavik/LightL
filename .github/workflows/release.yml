@@ -52,6 +52,16 @@ jobs:
             echo "Invalid release tag: $TAG" >&2
             exit 1
           fi
+          # A manual run builds the checked-out commit: refuse to publish it under a tag that points elsewhere.
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null && [ "$(git rev-list -n 1 "refs/tags/${TAG}")" != "$(git rev-parse HEAD)" ]; then
+            echo "Tag ${TAG} exists but does not point at the checked-out commit." >&2
+            exit 1
+          fi
+          # A manual run must start from main or from the tag being released, never from another tag.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$GITHUB_REF" != "refs/heads/main" ] && [ "$GITHUB_REF" != "refs/tags/${TAG}" ]; then
+            echo "Manual release of ${TAG} must run from main or from that tag, not ${GITHUB_REF}." >&2
+            exit 1
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
           # Extract matching section from CHANGELOG.md
@@ -166,6 +176,8 @@ jobs:
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ steps.release_info.outputs.tag }}
+          # A tag that does not exist yet must be created on the commit that was built, not on the branch head.
+          target_commitish: ${{ github.sha }}
           name: LightL ${{ steps.release_info.outputs.tag }}
           body_path: ${{ steps.release_info.outputs.has_notes == 'true' && 'release_notes.md' || '' }}
           generate_release_notes: ${{ steps.release_info.outputs.has_notes != 'true' }}

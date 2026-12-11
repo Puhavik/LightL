@@ -63,6 +63,8 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
+        // L10n is not observable: read the setting so a language switch redraws the sidebar and header at once.
+        let _ = settings.interfaceLanguage
         HStack(spacing: 0) {
             // Edge-to-Edge Liquid Glass Sidebar (macOS 27 HIG standard)
             sidebarView

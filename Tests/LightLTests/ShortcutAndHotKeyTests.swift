@@ -21,6 +21,15 @@ extension LightLTests {
         #expect(rewrite.displayString.contains("W"))
     }
 
+    @Test("Recorder accepts only shortcuts with Command or Control")
+    func shortcutNeedsCommandOrControl() {
+        #expect(!ShortcutModel.hasCommandOrControl(modifiers: UInt32(shiftKey)))
+        #expect(!ShortcutModel.hasCommandOrControl(modifiers: UInt32(optionKey)))
+        #expect(!ShortcutModel.hasCommandOrControl(modifiers: UInt32(shiftKey | optionKey)))
+        #expect(ShortcutModel.hasCommandOrControl(modifiers: UInt32(cmdKey | optionKey)))
+        #expect(ShortcutModel.hasCommandOrControl(modifiers: UInt32(controlKey | shiftKey)))
+    }
+
     @Test("ShortcutModel Codable roundtrip")
     func shortcutCodableRoundtrip() throws {
         let original = ShortcutModel(keyCode: UInt32(kVK_ANSI_T), modifiers: UInt32(cmdKey | shiftKey))

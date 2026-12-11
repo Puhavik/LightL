@@ -14,6 +14,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        NotificationCenter.default.post(name: SettingsWindowController.willCloseNotification, object: nil)
         AppCoordinator.shared.stop()
     }
 

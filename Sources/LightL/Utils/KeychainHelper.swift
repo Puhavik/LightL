@@ -93,11 +93,11 @@ public enum KeychainHelper {
                 } else if addStatus == errSecMissingEntitlement {
                     continue
                 } else {
-                    print("[KeychainHelper] SecItemAdd failed with status: \(addStatus)")
+                    Log.keychain.error("SecItemAdd failed with status: \(addStatus)")
                     continue
                 }
             } else {
-                print("[KeychainHelper] SecItemUpdate failed with status: \(updateStatus)")
+                Log.keychain.error("SecItemUpdate failed with status: \(updateStatus)")
                 continue
             }
         }

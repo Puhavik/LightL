@@ -19,6 +19,7 @@ struct AIModelTab: View {
     @State private var isCustomModel = false
     @State private var customModelText = ""
     @State private var modelDebounceTask: Task<Void, Never>? = nil
+    @FocusState private var isApiKeyFocused: Bool
 
     init(settings: AppSettings = .shared) {
         self.settings = settings
@@ -41,9 +42,11 @@ struct AIModelTab: View {
 
                 HStack(spacing: 8) {
                     Group {
-                        if isShowingApiKey || apiKeyInput.isEmpty {
+                        // Stay editable while focused: masking on the first typed character would drop the field mid-typing.
+                        if isShowingApiKey || apiKeyInput.isEmpty || isApiKeyFocused {
                             TextField("AIzaSy...", text: $apiKeyInput)
                                 .textFieldStyle(.plain)
+                                .focused($isApiKeyFocused)
                                 .autocorrectionDisabled()
                                 .onSubmit {
                                     saveApiKey()
@@ -75,7 +78,11 @@ struct AIModelTab: View {
                             .stroke(Color.primary.opacity(0.12), lineWidth: 1)
                     )
 
-                    Button(action: { isShowingApiKey.toggle() }) {
+                    Button(action: {
+                        isShowingApiKey.toggle()
+                        // The field stays editable while focused, so hiding has to drop the focus too.
+                        if !isShowingApiKey { isApiKeyFocused = false }
+                    }) {
                         Image(systemName: isShowingApiKey ? "eye.slash" : "eye")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
@@ -93,6 +100,7 @@ struct AIModelTab: View {
                     )
 
                     Button(L10n.tr(ru: "Сохранить", en: "Save")) {
+                        isApiKeyFocused = false
                         saveApiKey()
                     }
                     .buttonStyle(MacOS27GlassPillButtonStyle(isProminent: true))
@@ -205,6 +213,10 @@ struct AIModelTab: View {
             saveApiKey()
             commitCustomModel()
         }
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.willCloseNotification)) { _ in
+            saveApiKey()
+            commitCustomModel()
+        }
     }
 
     private var maskedApiKey: String {
@@ -221,6 +233,8 @@ struct AIModelTab: View {
     private func commitCustomModel() {
         modelDebounceTask?.cancel()
         modelDebounceTask = nil
+        // The custom field keeps its text after a preset is picked; committing it then would undo that choice.
+        guard isCustomModel else { return }
         let trimmed = customModelText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty && settings.selectedModelId != trimmed {
             settings.selectedModelId = trimmed

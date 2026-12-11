@@ -66,6 +66,8 @@ public final class HotKeyManager {
     private var eventHandlerRef: EventHandlerRef?
     private var globalMonitor: Any?
     private let doubleTapTracker = DoubleTapTracker()
+    private var lastShortcuts: (translate: ShortcutModel, rewrite: ShortcutModel)?
+    private var isSuspended = false
 
     private init() {
         installCarbonEventHandler()
@@ -78,13 +80,33 @@ public final class HotKeyManager {
         enableDoubleCmdC: Bool
     ) -> (translateSuccess: Bool, rewriteSuccess: Bool) {
         unregisterAll()
+        isSuspended = false
+        lastShortcuts = (translateShortcut, rewriteShortcut)
         let translateSuccess = registerTranslate(shortcut: translateShortcut)
         let rewriteSuccess = registerRewrite(shortcut: rewriteShortcut)
         setupDoubleCmdCMonitor(enabled: enableDoubleCmdC)
         return (translateSuccess, rewriteSuccess)
     }
 
+    /// Releases the two shortcuts while the recorder listens, so pressing a combination that is already taken
+    /// by LightL is recorded instead of firing its action.
+    public func suspendHotKeys() {
+        guard !isSuspended else { return }
+        isSuspended = true
+        unregisterAll()
+    }
+
+    public func resumeHotKeys() {
+        guard isSuspended else { return }
+        isSuspended = false
+        guard let last = lastShortcuts else { return }
+        _ = registerTranslate(shortcut: last.translate)
+        _ = registerRewrite(shortcut: last.rewrite)
+    }
+
     public func unregisterHotKeys() {
+        lastShortcuts = nil
+        isSuspended = false
         unregisterAll()
         setupDoubleCmdCMonitor(enabled: false)
     }
@@ -106,9 +128,9 @@ public final class HotKeyManager {
             &ref
         )
         if status == -9878 /* eventHotKeyExistsErr */ {
-            print("[HotKeyManager] Warning: \(name) hotkey already registered by another application (eventHotKeyExistsErr -9878), keyCode: \(shortcut.keyCode)")
+            Log.hotkeys.warning("\(name, privacy: .public) hotkey already registered by another application (eventHotKeyExistsErr -9878), keyCode: \(shortcut.keyCode)")
         } else if status != noErr {
-            print("[HotKeyManager] Failed to register \(name) hotkey: \(status), keyCode: \(shortcut.keyCode)")
+            Log.hotkeys.error("Failed to register \(name, privacy: .public) hotkey: \(status), keyCode: \(shortcut.keyCode)")
         }
         return status == noErr
     }

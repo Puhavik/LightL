@@ -306,10 +306,37 @@ extension LightLTests {
         pasteboard.clearContents()
         pasteboard.setString(userText, forType: .string)
         TextCaptureService.simulateCopyForTesting = {}
+        defer {
+            TextCaptureService.simulateCopyForTesting = nil
+            TextCaptureService.shared.settleLateCopyForTesting()
+        }
+
+        let captured = await TextCaptureService.shared.getSelectionViaClipboard(timeout: 0.05)
+        #expect(captured == nil)
+        #expect(pasteboard.string(forType: .string) == userText)
+    }
+
+    @Test("a copy that lands after the capture timed out is undone and the user's clipboard comes back")
+    @MainActor
+    func lateCopyIsRestored() async throws {
+        TextCaptureService.shared.settleLateCopyForTesting()
+        let pasteboard = NSPasteboard.general
+        let userText = "User clipboard \(UUID().uuidString)"
+        pasteboard.clearContents()
+        pasteboard.setString(userText, forType: .string)
+        TextCaptureService.simulateCopyForTesting = {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 70_000_000)
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString("late selection", forType: .string)
+            }
+        }
         defer { TextCaptureService.simulateCopyForTesting = nil }
 
         let captured = await TextCaptureService.shared.getSelectionViaClipboard(timeout: 0.05)
         #expect(captured == nil)
+        try await Task.sleep(nanoseconds: 90_000_000)
+        try await waitUntil { pasteboard.string(forType: .string) == userText }
         #expect(pasteboard.string(forType: .string) == userText)
     }
 
@@ -320,7 +347,10 @@ extension LightLTests {
         pasteboard.clearContents()
         pasteboard.setString("Old text", forType: .string)
         TextCaptureService.simulateCopyForTesting = { }
-        defer { TextCaptureService.simulateCopyForTesting = nil }
+        defer {
+            TextCaptureService.simulateCopyForTesting = nil
+            TextCaptureService.shared.settleLateCopyForTesting()
+        }
         #expect(await TextCaptureService.shared.getSelectionViaClipboard(timeout: 0.05) == nil)
     }
 

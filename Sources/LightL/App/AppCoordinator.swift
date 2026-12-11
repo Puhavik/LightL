@@ -102,7 +102,7 @@ public final class AppCoordinator {
 
         // Check accessibility
         if !TextCaptureService.isAccessibilityGranted(prompt: false) {
-            print("[LightL] Accessibility permissions not yet granted.")
+            Log.app.notice("Accessibility permission not yet granted")
         }
     }
 
@@ -134,6 +134,7 @@ public final class AppCoordinator {
 
     private var appliedHotKeyState: (ShortcutModel, ShortcutModel)?
     private var appliedDoubleCmdC: Bool?
+    private var lastFailedShortcuts: [String] = []
 
     private func applyCurrentHotKeys() {
         let state = (settings.translateShortcut, settings.rewriteShortcut)
@@ -144,7 +145,6 @@ public final class AppCoordinator {
             }
             return
         }
-        appliedHotKeyState = state
         appliedDoubleCmdC = settings.doubleCmdCEnabled
         let (translateSuccess, rewriteSuccess) = hotKeyManager.updateHotKeys(
             translateShortcut: settings.translateShortcut,
@@ -152,21 +152,26 @@ public final class AppCoordinator {
             enableDoubleCmdC: settings.doubleCmdCEnabled
         )
         if !translateSuccess {
-            print("[LightL] Failed to register translate shortcut: \(settings.translateShortcut.displayString)")
+            Log.hotkeys.error("Failed to register translate shortcut: \(self.settings.translateShortcut.displayString, privacy: .public)")
         }
         if !rewriteSuccess {
-            print("[LightL] Failed to register rewrite shortcut: \(settings.rewriteShortcut.displayString)")
+            Log.hotkeys.error("Failed to register rewrite shortcut: \(self.settings.rewriteShortcut.displayString, privacy: .public)")
         }
         let failed = [
             translateSuccess ? nil : settings.translateShortcut.displayString,
             rewriteSuccess ? nil : settings.rewriteShortcut.displayString
         ].compactMap { $0 }
-        if !failed.isEmpty {
+        // Remember the state only on success, so a shortcut that was busy is retried on the next settings change.
+        appliedHotKeyState = failed.isEmpty ? state : nil
+        if failed.isEmpty {
+            if !lastFailedShortcuts.isEmpty { statusBarController?.clearError() }
+        } else if failed != lastFailedShortcuts {
             let list = failed.joined(separator: ", ")
             statusBarController?.triggerErrorBlink(
                 message: L10n.tr(ru: "Сочетание недоступно или занято: \(list)", en: "Shortcut unavailable or already in use: \(list)")
             )
         }
+        lastFailedShortcuts = failed
     }
 
     private func observeSettingsChanges() {
@@ -185,6 +190,15 @@ public final class AppCoordinator {
     }
 
     // MARK: - Scenario 1: Translation (Floating Popover)
+
+    /// The model receives and returns trimmed text; put the selection's own leading and trailing whitespace back
+    /// so replacing a paragraph selected with its line break does not merge it with the next one.
+    nonisolated static func preservingEdgeWhitespace(of original: String, in result: String) -> String {
+        let leading = original.prefix(while: \.isWhitespace)
+        guard leading.count < original.count else { return result }
+        let trailingCount = original.reversed().prefix(while: \.isWhitespace).count
+        return leading + result + original.suffix(trailingCount)
+    }
 
     private func copyAction(_ text: String) -> () -> Void {
         {
@@ -208,7 +222,8 @@ public final class AppCoordinator {
             }
             self.currentReplaceTask?.cancel()
             self.currentReplaceTask = Task { [weak self] in
-                if await self?.textCapture.replaceSelection(with: text, verifying: selection) == false {
+                let replacement = Self.preservingEdgeWhitespace(of: selection.text, in: text)
+                if await self?.textCapture.replaceSelection(with: replacement, verifying: selection) == false {
                     self?.statusBarController.triggerErrorBlink(
                         message: L10n.tr(ru: "Выделение изменилось, замена отменена", en: "Selection changed, replacement cancelled")
                     )
@@ -218,6 +233,7 @@ public final class AppCoordinator {
     }
 
     internal func handleTranslateTrigger() {
+        currentRewriteTaskId = UUID()
         currentRewriteTask?.cancel()
         currentRewriteTask = nil
 
@@ -228,6 +244,10 @@ public final class AppCoordinator {
             SettingsWindowController.shared.show()
             return
         }
+
+        // Close a panel left from a previous run: while it is key it swallows the synthetic ⌘C,
+        // and a failed re-capture would leave it stuck in its loading state.
+        translationPanel?.dismiss()
 
         let taskId = UUID()
         currentTranslateTaskId = taskId
@@ -316,6 +336,7 @@ public final class AppCoordinator {
                     return
                 }
                 self.statusBarController.setLoading(false)
+                Log.requests.error("Translate failed (model \(modelId, privacy: .public)): \(error.localizedDescription, privacy: .public)")
                 self.statusBarController.triggerErrorBlink(message: error.localizedDescription)
                 self.translationPanel.showError(
                     originalText: originalText,
@@ -424,12 +445,20 @@ public final class AppCoordinator {
                     return
                 }
 
+                let replacement = Self.preservingEdgeWhitespace(of: originalText, in: corrected)
+                if replacement == originalText {
+                    // Nothing to fix: skip the replacement so the document and clipboard stay untouched.
+                    self.statusBarController.triggerSuccessFlash()
+                    return
+                }
+
                 // Replace selected text in active app
-                let success = await self.textCapture.replaceSelection(with: corrected, verifying: selection)
+                let success = await self.textCapture.replaceSelection(with: replacement, verifying: selection)
                 guard self.currentRewriteTaskId == taskId else { return }
                 if success {
                     self.statusBarController.triggerSuccessFlash()
                 } else {
+                    Log.app.error("Rewrite result could not be inserted into the frontmost app")
                     // Original text is preserved untouched
                     self.statusBarController.triggerErrorBlink(
                         message: L10n.tr(ru: "Не удалось вставить исправленный текст", en: "Failed to paste corrected text")
@@ -444,6 +473,7 @@ public final class AppCoordinator {
                 // If anything fails, original text remains untouched in active app!
                 guard self.currentRewriteTaskId == taskId else { return }
                 self.statusBarController.setLoading(false)
+                Log.requests.error("Rewrite failed (model \(modelId, privacy: .public)): \(error.localizedDescription, privacy: .public)")
                 self.statusBarController.triggerErrorBlink(message: error.localizedDescription)
             }
         }

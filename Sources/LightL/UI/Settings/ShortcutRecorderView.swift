@@ -19,6 +19,7 @@ final class ShortcutRecorderController {
         Self.active = self
         cancelHandler = onCancelled
         self.isRecording = true
+        HotKeyManager.shared.suspendHotKeys()
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.isRecording else { return event }
@@ -36,8 +37,8 @@ final class ShortcutRecorderController {
             if event.modifierFlags.contains(.shift) { carbonModifiers |= UInt32(shiftKey) }
             if event.modifierFlags.contains(.command) { carbonModifiers |= UInt32(cmdKey) }
 
-            // Require at least one modifier
-            if carbonModifiers != 0 {
+            // Require ⌘ or ⌃: Shift/Option-only combinations are ordinary typing
+            if ShortcutModel.hasCommandOrControl(modifiers: carbonModifiers) {
                 // Blacklist for system reserved shortcuts: reject standalone ⌘C, ⌘V, ⌘X, ⌘Z, ⌘A, ⌘Q, ⌘W, ⌘Space, ⌘Tab
                 if ShortcutModel.isSystemReserved(keyCode: UInt32(event.keyCode), modifiers: carbonModifiers) {
                     NSSound.beep()
@@ -56,6 +57,7 @@ final class ShortcutRecorderController {
     }
 
     func stopRecording() {
+        if isRecording { HotKeyManager.shared.resumeHotKeys() }
         isRecording = false
         cancelHandler = nil
         if let monitor = localMonitor {
@@ -197,6 +199,16 @@ public struct ShortcutRecorderView: View {
             }
         }
         .onDisappear {
+            controller.stopRecording()
+            isRecording = false
+        }
+        // The key monitor is app-wide: stop it once the Settings window is no longer the one receiving keys.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            guard isRecording else { return }
+            controller.stopRecording()
+            isRecording = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.willCloseNotification)) { _ in
             controller.stopRecording()
             isRecording = false
         }

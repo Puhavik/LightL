@@ -89,6 +89,19 @@ extension LightLTests {
         controller.destroy()
     }
 
+    @Test("Error text stays in the status item tooltip after the blink until the next action")
+    @MainActor
+    func errorToolTipSurvivesBlink() async {
+        let controller = StatusBarController()
+        defer { controller.destroy() }
+        let idle = controller.toolTipForTesting
+        controller.triggerErrorBlink(message: "Test failure")
+        try? await Task.sleep(nanoseconds: 1_600_000_000)
+        #expect(controller.toolTipForTesting?.contains("Test failure") == true)
+        controller.setLoading(true)
+        #expect(controller.toolTipForTesting == idle)
+    }
+
     @Test("VisualEffectView initializer with cornerRadius and layer masking properties")
     @MainActor
     func visualEffectViewCornerRadiusAndMasking() {

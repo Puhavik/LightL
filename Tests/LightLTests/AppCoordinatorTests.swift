@@ -72,6 +72,7 @@ final class FakeStatus: StatusIndicating {
     func setLoading(_ loading: Bool) { events.append("loading:\(loading)") }
     func triggerErrorBlink(message: String) { events.append("error") }
     func triggerSuccessFlash() { events.append("success") }
+    func clearError() { events.append("clearError") }
     func destroy() {}
 }
 
@@ -97,9 +98,13 @@ final class FakePanel: TranslationPresenting {
         errors.append(error)
     }
 
-    func dismiss() {}
+    private(set) var dismissals = 0
+    func dismiss() { dismissals += 1 }
 }
 
+// Nested in LightLTests so its .serialized also covers these tests: both groups use the system pasteboard
+// and TextCaptureService.accessibilityOverrideForTesting, and separate suites would run in parallel.
+extension LightLTests {
 @Suite("AppCoordinator", .serialized)
 @MainActor
 struct AppCoordinatorTests {
@@ -147,6 +152,41 @@ struct AppCoordinatorTests {
         #expect(h.status.events.last == "success")
     }
 
+    @Test("rewrite keeps the selection's leading and trailing whitespace")
+    func rewriteKeepsEdgeWhitespace() async {
+        defer { TextCaptureService.accessibilityOverrideForTesting = nil }
+        let h = makeHarness(selection: CapturedSelection(text: "  helo wrld\n", bounds: nil, mouseLocation: .zero))
+        await finishRewrite(h)
+        #expect(h.capture.replaced.map(\.text) == ["  Rewritten\n"])
+    }
+
+    @Test("rewrite that changes nothing skips the replacement and flashes success")
+    func rewriteUnchangedSkipsReplace() async {
+        defer { TextCaptureService.accessibilityOverrideForTesting = nil }
+        let h = makeHarness(selection: CapturedSelection(text: "Rewritten\n", bounds: nil, mouseLocation: .zero))
+        await finishRewrite(h)
+        #expect(h.gemini.rewriteCalls == 1)
+        #expect(h.capture.replaced.isEmpty)
+        #expect(h.status.events.last == "success")
+    }
+
+    @Test("edge whitespace helper handles plain, padded and whitespace-only originals")
+    func edgeWhitespaceHelper() {
+        #expect(AppCoordinator.preservingEdgeWhitespace(of: "abc", in: "xyz") == "xyz")
+        #expect(AppCoordinator.preservingEdgeWhitespace(of: "\t abc \r\n", in: "xyz") == "\t xyz \r\n")
+        #expect(AppCoordinator.preservingEdgeWhitespace(of: " \n ", in: "xyz") == "xyz")
+    }
+
+    @Test("a translate trigger closes a panel left from the previous run before capturing")
+    func translateDismissesStalePanel() async {
+        defer { TextCaptureService.accessibilityOverrideForTesting = nil }
+        let h = makeHarness(selection: nil)
+        await finishTranslate(h)
+        #expect(h.panel.dismissals == 1)
+        #expect(h.panel.shown == 0)
+        #expect(h.status.events.last == "error")
+    }
+
     @Test("rewrite reports an error when the replacement fails")
     func rewriteReplaceFails() async {
         defer { TextCaptureService.accessibilityOverrideForTesting = nil }
@@ -177,7 +217,12 @@ struct AppCoordinatorTests {
 
     @Test("an ambiguous line capture needs a second press and then only reaches the clipboard")
     func rewriteAmbiguousConfirmation() async {
-        defer { TextCaptureService.accessibilityOverrideForTesting = nil }
+        let userClipboard = NSPasteboard.general.string(forType: .string)
+        defer {
+            TextCaptureService.accessibilityOverrideForTesting = nil
+            NSPasteboard.general.clearContents()
+            if let userClipboard { NSPasteboard.general.setString(userClipboard, forType: .string) }
+        }
         let ambiguous = CapturedSelection(text: "let x = 1\n", bounds: nil, mouseLocation: .zero, isAmbiguousLineCopy: true)
         let h = makeHarness(selection: ambiguous)
         h.gemini.rewriteOutcome = .success("let y = 2")
@@ -249,4 +294,5 @@ struct AppCoordinatorTests {
         await second?.value
         #expect(h.status.events.contains("loading:false"))
     }
+}
 }

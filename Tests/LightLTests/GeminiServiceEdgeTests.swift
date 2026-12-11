@@ -66,6 +66,37 @@ extension LightLTests {
         #expect(TruncatedStreamURLProtocol.requestCount == 0)
     }
 
+    @Test("CJK characters count twice toward the input limit")
+    func weightedLengthCountsCJKTwice() {
+        #expect(GeminiService.weightedLength("hello") == 5)
+        #expect(GeminiService.weightedLength("你好") == 4)
+        #expect(GeminiService.weightedLength("こんにちは") == 10)
+        #expect(GeminiService.weightedLength("한글 ok") == 7)
+    }
+
+    @Test("a stream that hits MAX_TOKENS before any text is reported as truncated, not blocked")
+    func emptyMaxTokensIsTruncated() {
+        let lines = ["data: {\"candidates\": [{\"content\": {\"parts\": []}, \"finishReason\": \"MAX_TOKENS\"}]}", ""]
+        do {
+            _ = try GeminiService.parseSSELines(lines)
+            Issue.record("expected a truncated error")
+        } catch GeminiError.truncated {
+        } catch {
+            Issue.record("unexpected error: \(error)")
+        }
+    }
+
+    @Test("text followed by an early stop such as OTHER is rejected instead of accepted as complete")
+    func partialTextWithEarlyStopIsRejected() {
+        let lines = [
+            "data: {\"candidates\": [{\"content\": {\"parts\": [{\"text\": \"Half of the\"}]}}]}", "",
+            "data: {\"candidates\": [{\"content\": {\"parts\": []}, \"finishReason\": \"OTHER\"}]}", ""
+        ]
+        #expect(throws: GeminiError.self) { _ = try GeminiService.parseSSELines(lines) }
+        let body = Data(#"{"candidates":[{"content":{"parts":[{"text":"Half of the"}]},"finishReason":"OTHER"}]}"#.utf8)
+        #expect(throws: GeminiError.self) { _ = try GeminiService.parseResponseData(body) }
+    }
+
     @Test("a model ID with invalid characters is rejected before any request")
     func invalidModelMakesNoRequest() async {
         let service = stubbedService()

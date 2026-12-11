@@ -78,6 +78,19 @@ public final class StatusBarPopoverViewModel {
     @ObservationIgnored
     internal var translationTask: Task<Void, Never>?
 
+    @ObservationIgnored
+    private var lastTargetCode: String
+
+    @ObservationIgnored
+    private var lastHadApiKey: Bool
+
+    @ObservationIgnored
+    nonisolated(unsafe) private var settingsObserver: (any NSObjectProtocol)?
+
+    /// Bumped for every new translation and on clear, so chunks of a superseded request are ignored.
+    @ObservationIgnored
+    private var generation = 0
+
     public init(
         settings: AppSettings = .shared,
         transformer: any TextTransforming = GeminiService.shared,
@@ -88,6 +101,31 @@ public final class StatusBarPopoverViewModel {
         self.transformer = transformer
         self.isAccessibilityGrantedProvider = isAccessibilityGrantedProvider
         self.debounceNanoseconds = debounceNanoseconds
+        self.lastTargetCode = settings.targetLanguageCode
+        self.lastHadApiKey = !settings.geminiApiKey.isEmpty
+        // The target language can also be changed in Settings: re-translate so the output matches its header.
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: AppSettings.didChangeNotification,
+            object: settings,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let hasApiKey = !self.settings.geminiApiKey.isEmpty
+                // A key entered after a "missing key" error: retry instead of leaving the stale error on screen.
+                let keyAppeared = hasApiKey && !self.lastHadApiKey
+                self.lastHadApiKey = hasApiKey
+                guard keyAppeared || self.settings.targetLanguageCode != self.lastTargetCode else { return }
+                self.errorMessage = nil
+                self.onTargetLanguageChanged()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public var targetLanguageCode: String {
@@ -97,6 +135,11 @@ public final class StatusBarPopoverViewModel {
             settings.targetLanguageCode = newValue
             onTargetLanguageChanged()
         }
+    }
+
+    /// Only a finished translation that is actually on screen may be copied (not a partial stream or the text hidden behind an error).
+    public var canCopyOutput: Bool {
+        !outputText.isEmpty && !isTranslating && errorMessage == nil
     }
 
     public var targetLanguage: LanguageModel {
@@ -119,6 +162,7 @@ public final class StatusBarPopoverViewModel {
 
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            generation += 1
             translationTask?.cancel()
             translationTask = nil
             outputText = ""
@@ -145,6 +189,7 @@ public final class StatusBarPopoverViewModel {
     }
 
     public func onTargetLanguageChanged() {
+        lastTargetCode = settings.targetLanguageCode
         debounceTask?.cancel()
         debounceTask = nil
 
@@ -159,6 +204,8 @@ public final class StatusBarPopoverViewModel {
 
     public func performTranslation(text: String) async {
         translationTask?.cancel()
+        generation += 1
+        let generation = generation
         let task = Task { [weak self] () -> Void in
             guard let self = self else { return }
             guard !Task.isCancelled else { return }
@@ -187,7 +234,7 @@ public final class StatusBarPopoverViewModel {
                     model: model,
                     onChunk: { [weak self] chunk in
                         Task { @MainActor [weak self] in
-                            guard let self = self, !Task.isCancelled else { return }
+                            guard let self = self, self.generation == generation else { return }
                             self.outputText = chunk
                         }
                     }

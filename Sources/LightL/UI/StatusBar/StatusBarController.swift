@@ -14,6 +14,10 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         popover?.isShown ?? false
     }
 
+    internal var toolTipForTesting: String? {
+        statusItem?.button?.toolTip
+    }
+
     public var isMenuVisible: Bool {
         isPopoverVisible
     }
@@ -221,8 +225,14 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
                 try? await Task.sleep(nanoseconds: 220_000_000)
             }
             guard !Task.isCancelled else { return }
-            self.resetNormalIcon()
+            // Keep the error text in the tooltip until the next action so it can actually be read.
+            self.resetNormalIcon(keepToolTip: true)
         }
+    }
+
+    /// Drops a lingering error tooltip once its cause is gone.
+    public func clearError() {
+        stopActiveAnimation()
     }
 
     public func triggerSuccessFlash() {
@@ -236,10 +246,11 @@ public final class StatusBarController: NSObject, NSPopoverDelegate {
         }
     }
 
-    private func resetNormalIcon() {
+    private func resetNormalIcon(keepToolTip: Bool = false) {
         guard let button = statusItem?.button else { return }
         button.image = normalIcon
         button.contentTintColor = nil
+        if keepToolTip { return }
         button.toolTip = L10n.tr(ru: "LightL — AI переводчик и редактор", en: "LightL — AI Translator & Editor")
     }
 

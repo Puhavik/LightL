@@ -49,6 +49,21 @@ final class MockTransformer: TextTransforming, @unchecked Sendable {
     }
 }
 
+/// One fixed defaults suite per test: cfprefsd writes an empty plist back even after the domain is removed,
+/// so random suite names would pile up files in ~/Library/Preferences on every run.
+func stableSuiteName(_ prefix: String, function: String = #function) -> String {
+    "\(prefix)_\(function.filter { $0.isLetter || $0.isNumber })"
+}
+
+/// Clears a test suite's defaults and deletes the plist that cfprefsd leaves behind in ~/Library/Preferences.
+func removeTestDefaults(_ defaults: UserDefaults, name: String) {
+    defaults.removePersistentDomain(forName: name)
+    defaults.synchronize()
+    let plist = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Preferences/\(name).plist")
+    try? FileManager.default.removeItem(at: plist)
+}
+
 @MainActor
 func waitUntil(_ condition: () -> Bool) async throws {
     let deadline = ContinuousClock.now + .seconds(5)
@@ -97,9 +112,11 @@ struct StatusBarPopoverTests {
     @Test("Empty input clears output and error")
     @MainActor
     func emptyInputClearsOutput() async {
-        let defaults = UserDefaults(suiteName: "StatusBarPopoverTests_\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
-        let settings = AppSettings(defaults: defaults, domain: "StatusBarPopoverTests_\(UUID().uuidString)")
+        let suiteName = stableSuiteName("StatusBarPopoverTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { removeTestDefaults(defaults, name: suiteName) }
+        let settings = AppSettings(defaults: defaults, domain: suiteName)
         settings.geminiApiKey = "test-key"
 
         let mock = MockTransformer()
@@ -126,9 +143,11 @@ struct StatusBarPopoverTests {
     @Test("Debounce translates text after delay")
     @MainActor
     func debounceTranslation() async throws {
-        let defaults = UserDefaults(suiteName: "StatusBarPopoverTests_\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
-        let settings = AppSettings(defaults: defaults, domain: "StatusBarPopoverTests_\(UUID().uuidString)")
+        let suiteName = stableSuiteName("StatusBarPopoverTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { removeTestDefaults(defaults, name: suiteName) }
+        let settings = AppSettings(defaults: defaults, domain: suiteName)
         settings.geminiApiKey = "test-key"
 
         let mock = MockTransformer()
@@ -157,9 +176,11 @@ struct StatusBarPopoverTests {
     @Test("Target language change persists to settings and triggers immediate translation")
     @MainActor
     func targetLanguageChangePersistence() async throws {
-        let defaults = UserDefaults(suiteName: "StatusBarPopoverTests_\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
-        let settings = AppSettings(defaults: defaults, domain: "StatusBarPopoverTests_\(UUID().uuidString)")
+        let suiteName = stableSuiteName("StatusBarPopoverTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { removeTestDefaults(defaults, name: suiteName) }
+        let settings = AppSettings(defaults: defaults, domain: suiteName)
         settings.geminiApiKey = "test-key"
         settings.targetLanguageCode = "ru"
 
@@ -188,9 +209,11 @@ struct StatusBarPopoverTests {
     @Test("Missing API key produces inline error")
     @MainActor
     func missingApiKeyShowsInlineError() async throws {
-        let defaults = UserDefaults(suiteName: "StatusBarPopoverTests_\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
-        let settings = AppSettings(defaults: defaults, domain: "StatusBarPopoverTests_\(UUID().uuidString)")
+        let suiteName = stableSuiteName("StatusBarPopoverTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { removeTestDefaults(defaults, name: suiteName) }
+        let settings = AppSettings(defaults: defaults, domain: suiteName)
         settings.geminiApiKey = ""
 
         let mock = MockTransformer()
@@ -214,9 +237,11 @@ struct StatusBarPopoverTests {
     @Test("Translation failure reflects in inline error and orange status dot")
     @MainActor
     func translationFailureUpdatesStatusState() async throws {
-        let defaults = UserDefaults(suiteName: "StatusBarPopoverTests_\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.description) }
-        let settings = AppSettings(defaults: defaults, domain: "StatusBarPopoverTests_\(UUID().uuidString)")
+        let suiteName = stableSuiteName("StatusBarPopoverTests")
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { removeTestDefaults(defaults, name: suiteName) }
+        let settings = AppSettings(defaults: defaults, domain: suiteName)
         settings.geminiApiKey = "valid-key"
 
         struct SampleError: LocalizedError {

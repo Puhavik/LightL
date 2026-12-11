@@ -22,6 +22,8 @@ public struct StatusBarPopoverView: View {
     }
 
     public var body: some View {
+        // L10n is not observable: read the setting so a language switch redraws the popover.
+        let _ = viewModel.settings.interfaceLanguage
         VStack(spacing: 8) {
             languageRow
             inputCard
@@ -154,7 +156,7 @@ public struct StatusBarPopoverView: View {
                     .foregroundColor(hasCopied ? .green : .secondary)
                 }
                 .buttonStyle(.plain)
-                .disabled(viewModel.outputText.isEmpty)
+                .disabled(!viewModel.canCopyOutput)
                 .help(L10n.tr(ru: "Скопировать перевод", en: "Copy translation"))
             }
 
@@ -240,7 +242,7 @@ public struct StatusBarPopoverView: View {
     }
 
     private func copyOutput() {
-        guard !viewModel.outputText.isEmpty else { return }
+        guard viewModel.canCopyOutput else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(viewModel.outputText, forType: .string)

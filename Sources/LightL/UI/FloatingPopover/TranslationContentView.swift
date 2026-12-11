@@ -174,6 +174,8 @@ public struct TranslationContentView: View {
                     }
                 }
                 .buttonStyle(MacOS27GlassPillButtonStyle(isProminent: false))
+                .disabled(isStreaming)
+                .opacity(isStreaming ? 0.6 : 1.0)
 
                 if canReplace {
                 Button(action: onReplace) {

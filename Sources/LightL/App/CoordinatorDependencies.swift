@@ -24,6 +24,7 @@ protocol StatusIndicating: AnyObject {
     func setLoading(_ loading: Bool)
     func triggerErrorBlink(message: String)
     func triggerSuccessFlash()
+    func clearError()
     func destroy()
 }
 
