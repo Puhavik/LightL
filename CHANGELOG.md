@@ -6,6 +6,23 @@ All notable user-facing features, improvements, and fixes for LightL.
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-11
+
+### Fixed
+- Rewrite keeps the spaces and line breaks around the selection and leaves the text untouched when nothing needs correcting.
+- Your clipboard is no longer lost or overwritten: a copy that a slow app delivers late, a second replacement within 2 s, or an app that applies the replacement without reporting it no longer leaves LightL's text on the clipboard or pastes it twice.
+- A reply that Gemini stops for safety or another reason, or that comes back empty, is shown as an error instead of replacing the selection with partial or empty text.
+- Long Chinese, Japanese and Korean texts are checked against the length limit correctly, and long texts sent for correction no longer time out after 25 s.
+- A new translation closes the previous popover instead of leaving it on screen.
+- Settings: the API key is saved when the window closes, the key field no longer disappears after the first typed character, hiding the key works while the field is focused, and a previously typed custom model no longer replaces the model picked from the list.
+- Shortcut recording accepts only combinations with ⌘ or ⌃, stops when the window loses focus, and can record a combination LightL already uses instead of triggering it.
+- The menu bar error tooltip stays until the next action, and fixing a shortcut that could not be registered clears the error.
+- The menu bar translator translates again after the target language changes in Settings or an API key is added, disables Copy while translating or after an error, and switches the interface language at once.
+- Copy in the translation popover is disabled while the text is still arriving.
+
+### Changed
+- Errors are written to the system log (Console.app, subsystem `com.puhavik.LightL`); selected text, translations and the API key are never logged.
+
 ## [1.4.1] - 2026-11-01
 
 ### Added
